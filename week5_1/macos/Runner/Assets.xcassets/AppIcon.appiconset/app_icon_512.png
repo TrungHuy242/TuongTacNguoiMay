@@ -1,0 +1,853 @@
+thResult<T extends Object?>(RoutePredicate predicate, T? result) {
+    _RouteEntry? candidate = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
+
+    while (candidate != null) {
+      if (predicate(candidate.route)) {
+        return;
+      }
+      // Check what would be next if we pop this route.
+      final _RouteEntry? next = _lastRouteEntryWhereOrNull(
+        (_RouteEntry e) => _RouteEntry.isPresentPredicate(e) && e != candidate,
+      );
+
+      if (next != null && !next.route.willHandlePopInternally && predicate(next.route)) {
+        pop<T>(result);
+      } else {
+        pop();
+      }
+
+      candidate = _lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate);
+    }
+  }
+
+  /// Immediately remove `route` from the navigator, and [Route.dispose] it.
+  ///
+  /// {@macro flutter.widgets.navigator.removeRoute}
+  @optionalTypeArgs
+  void removeRoute<T extends Object?>(Route<T> route, [T? result]) {
+    assert(!_debugLocked);
+    assert(() {
+      _debugLocked = true;
+      return true;
+    }());
+    assert(route._isInstalledIn(this));
+    final bool wasCurrent = route.isCurrent;
+    final _RouteEntry entry = _history.firstWhere(_RouteEntry.isRoutePredicate(route));
+    entry.complete(result, isReplaced: false, imperativeRemoval: true);
+    _flushHistoryUpdates(rearrangeOverlay: false);
+    assert(() {
+      _debugLocked = false;
+      return true;
+    }());
+    if (wasCurrent) {
+      _afterNavigation(_lastRouteEntryWhereOrNull(_RouteEntry.isPresentPredicate)?.route);
+    }
+  }
+
+  /// Immediately remove a route from the navigator, and [Route.dispose] it. The
+  /// route to be removed is the one below the given `anchorRoute`.
+  ///
+  /// {@macro flutter.widgets.navigator.removeRouteBelow}
+  @optionalTypeArgs
+  void removeRouteBelow<T extends Object?>(Route<T> anchorRoute, [T? result]) {
+    assert(!_debugLocked);
+    assert(() {
+      _debugLocked = true;
+      return true;
+    }());
+    assert(anchorRoute._isInstalledIn(this));
+    final int anchorIndex = _history.indexWhere(_RouteEntry.isRoutePredicate(anchorRoute));
+    assert(anchorIndex >= 0, 'This Navigator does not contain the specified anchorRoute.');
+    assert(
+      _history[anchorIndex].isPresent,
+      'The specified anchorRoute has already been removed from the Navigator.',
+    );
+    int index = anchorIndex - 1;
+    while (index >= 0) {
+      if (_history[index].isPresent) {
+        break;
+      }
+      index -= 1;
+    }
+    assert(index >= 0, 'There are no routes below the specified anchorRoute.');
+    _history[index].complete(result, isReplaced: false, imperativeRemoval: true);
+    _flushHistoryUpdates(rearrangeOverlay: false);
+    assert(() {
+      _debugLocked = false;
+      return true;
+    }());
+  }
+
+  /// Complete the lifecycle for a route that has been popped off the navigator.
+  ///
+  /// When the navigator pops a route, the navigator retains a reference to the
+  /// route in order to call [Route.dispose] if the navigator itself is removed
+  /// from the tree. When the route is finished with any exit animation, the
+  /// route should call this function to complete its lifecycle (e.g., to
+  /// receive a call to [Route.dispose]).
+  ///
+  /// The given `route` must have already received a call to [Route.didPop].
+  /// This function may be called directly from [Route.didPop] if [Route.didPop]
+  /// will return true.
+  void finalizeRoute(Route<dynamic> route) {
+    // FinalizeRoute may have been called while we were already locked as a
+    // responds to route.didPop(). Make sure to leave in the state we were in
+    // before the call.
+    bool? wasDebugLocked;
+    assert(() {
+      wasDebugLocked = _debugLocked;
+      _debugLocked = true;
+      return true;
+    }());
+    assert(_history.where(_RouteEntry.isRoutePredicate(route)).length == 1);
+    final int index = _history.indexWhere(_RouteEntry.isRoutePredicate(route));
+    final _RouteEntry entry = _history[index];
+    // For page-based route with zero transition, the finalizeRoute can be
+    // called on any life cycle above pop.
+    if (entry.pageBased && entry.currentState.index < _RouteLifecycle.pop.index) {
+      _observedRouteDeletions.add(
+        _NavigatorPopObservation(
+          route,
+          _getRouteBefore(index - 1, _RouteEntry.willBePresentPredicate)?.route,
+        ),
+      );
+    } else {
+      assert(entry.currentState == _RouteLifecycle.popping);
+    }
+    entry.finalize();
+    // finalizeRoute can be called during _flushHistoryUpdates if a pop
+    // finishes synchronously.
+    if (!_flushingHistory) {
+      _flushHistoryUpdates(rearrangeOverlay: false);
+    }
+
+    assert(() {
+      _debugLocked = wasDebugLocked!;
+      return true;
+    }());
+  }
+
+  @optionalTypeArgs
+  Route<T>? _getRouteById<T>(String id) {
+    return _firstRouteEntryWhereOrNull((_RouteEntry entry) => entry.restorationId == id)?.route
+        as Route<T>?;
+  }
+
+  int get _userGesturesInProgress => _userGesturesInProgressCount;
+  int _userGesturesInProgressCount = 0;
+  set _userGesturesInProgress(int value) {
+    _userGesturesInProgressCount = value;
+    userGestureInProgressNotifier.value = _userGesturesInProgress > 0;
+  }
+
+  /// Whether a route is currently being manipulated by the user, e.g.
+  /// as during an iOS back gesture.
+  ///
+  /// See also:
+  ///
+  ///  * [userGestureInProgressNotifier], which notifies its listeners if
+  ///    the value of [userGestureInProgress] changes.
+  bool get userGestureInProgress => userGestureInProgressNotifier.value;
+
+  /// Notifies its listeners if the value of [userGestureInProgress] changes.
+  final ValueNotifier<bool> userGestureInProgressNotifier = ValueNotifier<bool>(false);
+
+  /// The navigator is being controlled by a user gesture.
+  ///
+  /// For example, called when the user beings an iOS back gesture.
+  ///
+  /// When the gesture finishes, call [didStopUserGesture].
+  void didStartUserGesture() {
+    _userGesturesInProgress += 1;
+    if (_userGesturesInProgress == 1) {
+      final int routeIndex = _getIndexBefore(
+        _history.length - 1,
+        _RouteEntry.willBePresentPredicate,
+      );
+      final Route<dynamic> route = _history[routeIndex].route;
+      Route<dynamic>? previousRoute;
+      if (!route.willHandlePopInternally && routeIndex > 0) {
+        previousRoute = _getRouteBefore(routeIndex - 1, _RouteEntry.willBePresentPredicate)!.route;
+      }
+      for (final NavigatorObserver observer in _effectiveObservers) {
+        observer.didStartUserGesture(route, previousRoute);
+      }
+    }
+  }
+
+  /// A user gesture completed.
+  ///
+  /// Notifies the navigator that a gesture regarding which the navigator was
+  /// previously notified with [didStartUserGesture] has completed.
+  void didStopUserGesture() {
+    assert(_userGesturesInProgress > 0);
+    _userGesturesInProgress -= 1;
+    if (_userGesturesInProgress == 0) {
+      for (final NavigatorObserver observer in _effectiveObservers) {
+        observer.didStopUserGesture();
+      }
+    }
+  }
+
+  final Set<int> _activePointers = <int>{};
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _activePointers.add(event.pointer);
+  }
+
+  void _handlePointerUpOrCancel(PointerEvent event) {
+    _activePointers.remove(event.pointer);
+  }
+
+  void _cancelActivePointers() {
+    // TODO(abarth): This mechanism is far from perfect. See https://github.com/flutter/flutter/issues/4770
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      // If we're between frames (SchedulerPhase.idle) then absorb any
+      // subsequent pointers from this frame. The absorbing flag will be
+      // reset in the next frame, see build().
+      final RenderAbsorbPointer? absorber = _overlayKey.currentContext
+          ?.findAncestorRenderObjectOfType<RenderAbsorbPointer>();
+      setState(() {
+        absorber?.absorbing = true;
+        // We do this in setState so that we'll reset the absorbing value back
+        // to false on the next frame.
+      });
+    }
+    _activePointers.toList().forEach(WidgetsBinding.instance.cancelPointer);
+  }
+
+  /// Gets first route entry satisfying the predicate, or null if not found.
+  _RouteEntry? _firstRouteEntryWhereOrNull(_RouteEntryPredicate test) {
+    for (final _RouteEntry element in _history) {
+      if (test(element)) {
+        return element;
+      }
+    }
+    return null;
+  }
+
+  /// Gets last route entry satisfying the predicate, or null if not found.
+  _RouteEntry? _lastRouteEntryWhereOrNull(_RouteEntryPredicate test) {
+    _RouteEntry? result;
+    for (final _RouteEntry element in _history) {
+      if (test(element)) {
+        result = element;
+      }
+    }
+    return result;
+  }
+
+  @protected
+  @override
+  Widget build(BuildContext context) {
+    assert(!_debugLocked);
+    assert(_history.isNotEmpty);
+
+    // Hides the HeroControllerScope for the widget subtree so that the other
+    // nested navigator underneath will not pick up the hero controller above
+    // this level.
+    return HeroControllerScope.none(
+      child: NotificationListener<NavigationNotification>(
+        onNotification: (NavigationNotification notification) {
+          // If the state of this Navigator does not change whether or not the
+          // whole framework can pop, propagate the Notification as-is.
+          if (notification.canHandlePop || !canPop()) {
+            return false;
+          }
+          // Otherwise, dispatch a new Notification with the correct canPop and
+          // stop the propagation of the old Notification.
+          const nextNotification = NavigationNotification(canHandlePop: true);
+          nextNotification.dispatch(context);
+          return true;
+        },
+        child: Listener(
+          onPointerDown: _handlePointerDown,
+          onPointerUp: _handlePointerUpOrCancel,
+          onPointerCancel: _handlePointerUpOrCancel,
+          child: AbsorbPointer(
+            absorbing: false, // it's mutated directly by _cancelActivePointers above
+            child: FocusTraversalGroup(
+              policy: FocusTraversalGroup.maybeOf(context),
+              child: Focus(
+                focusNode: focusNode,
+                autofocus: true,
+                skipTraversal: true,
+                includeSemantics: false,
+                child: UnmanagedRestorationScope(
+                  bucket: bucket,
+                  child: Overlay(
+                    key: _overlayKey,
+                    clipBehavior: widget.clipBehavior,
+                    initialEntries: overlay == null
+                        ? _allRouteOverlayEntries.toList(growable: false)
+                        : const <OverlayEntry>[],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _RouteRestorationType { named, anonymous }
+
+abstract class _RestorationInformation {
+  _RestorationInformation(this.type);
+  factory _RestorationInformation.named({
+    required String name,
+    required Object? arguments,
+    required int restorationScopeId,
+  }) = _NamedRestorationInformation;
+  factory _RestorationInformation.anonymous({
+    required RestorableRouteBuilder<Object?> routeBuilder,
+    required Object? arguments,
+    required int restorationScopeId,
+  }) = _AnonymousRestorationInformation;
+
+  factory _RestorationInformation.fromSerializableData(Object data) {
+    final casted = data as List<Object?>;
+    assert(casted.isNotEmpty);
+    final _RouteRestorationType type = _RouteRestorationType.values[casted[0]! as int];
+    switch (type) {
+      case _RouteRestorationType.named:
+        return _NamedRestorationInformation.fromSerializableData(casted.sublist(1));
+      case _RouteRestorationType.anonymous:
+        return _AnonymousRestorationInformation.fromSerializableData(casted.sublist(1));
+    }
+  }
+
+  final _RouteRestorationType type;
+  int get restorationScopeId;
+  Object? _serializableData;
+
+  bool get isRestorable => true;
+
+  Object getSerializableData() {
+    _serializableData ??= computeSerializableData();
+    return _serializableData!;
+  }
+
+  @mustCallSuper
+  List<Object> computeSerializableData() {
+    return <Object>[type.index];
+  }
+
+  @protected
+  Route<dynamic> createRoute(NavigatorState navigator);
+
+  _RouteEntry toRouteEntry(
+    NavigatorState navigator, {
+    _RouteLifecycle initialState = _RouteLifecycle.add,
+  }) {
+    final Route<Object?> route = createRoute(navigator);
+    return _RouteEntry(
+      route,
+      pageBased: false,
+      initialState: initialState,
+      restorationInformation: this,
+    );
+  }
+}
+
+class _NamedRestorationInformation extends _RestorationInformation {
+  _NamedRestorationInformation({
+    required this.name,
+    required this.arguments,
+    required this.restorationScopeId,
+  }) : super(_RouteRestorationType.named);
+
+  _NamedRestorationInformation.fromSerializableData(List<Object?> data)
+    : assert(data.length > 1),
+      restorationScopeId = data[0]! as int,
+      name = data[1]! as String,
+      arguments = data.elementAtOrNull(2),
+      super(_RouteRestorationType.named);
+
+  @override
+  List<Object> computeSerializableData() {
+    return super.computeSerializableData()..addAll(<Object>[restorationScopeId, name, ?arguments]);
+  }
+
+  @override
+  final int restorationScopeId;
+  final String name;
+  final Object? arguments;
+
+  @override
+  Route<dynamic> createRoute(NavigatorState navigator) {
+    final Route<dynamic> route = navigator._routeNamed<dynamic>(name, arguments: arguments)!;
+    return route;
+  }
+}
+
+class _AnonymousRestorationInformation extends _RestorationInformation {
+  _AnonymousRestorationInformation({
+    required this.routeBuilder,
+    required this.arguments,
+    required this.restorationScopeId,
+  }) : super(_RouteRestorationType.anonymous);
+
+  _AnonymousRestorationInformation.fromSerializableData(List<Object?> data)
+    : assert(data.length > 1),
+      restorationScopeId = data[0]! as int,
+      routeBuilder =
+          ui.PluginUtilities.getCallbackFromHandle(
+                ui.CallbackHandle.fromRawHandle(data[1]! as int),
+              )!
+              as RestorableRouteBuilder,
+      arguments = data.elementAtOrNull(2),
+      super(_RouteRestorationType.anonymous);
+
+  @override
+  // TODO(goderbauer): remove the kIsWeb check when https://github.com/flutter/flutter/issues/33615 is resolved.
+  bool get isRestorable => !kIsWeb;
+
+  @override
+  List<Object> computeSerializableData() {
+    assert(isRestorable);
+    final ui.CallbackHandle? handle = ui.PluginUtilities.getCallbackHandle(routeBuilder);
+    assert(handle != null);
+    return super.computeSerializableData()
+      ..addAll(<Object>[restorationScopeId, handle!.toRawHandle(), ?arguments]);
+  }
+
+  @override
+  final int restorationScopeId;
+  final RestorableRouteBuilder<Object?> routeBuilder;
+  final Object? arguments;
+
+  @override
+  Route<dynamic> createRoute(NavigatorState navigator) {
+    final Route<dynamic> result = routeBuilder(navigator.context, arguments);
+    return result;
+  }
+}
+
+class _HistoryProperty extends RestorableProperty<Map<String?, List<Object>>?> {
+  // Routes not associated with a page are stored under key 'null'.
+  Map<String?, List<Object>>? _pageToPagelessRoutes;
+
+  // Updating.
+
+  void update(_History history) {
+    assert(isRegistered);
+    final wasUninitialized = _pageToPagelessRoutes == null;
+    var needsSerialization = wasUninitialized;
+    _pageToPagelessRoutes ??= <String, List<Object>>{};
+    _RouteEntry? currentPage;
+    var newRoutesForCurrentPage = <Object>[];
+    List<Object> oldRoutesForCurrentPage = _pageToPagelessRoutes![null] ?? const <Object>[];
+    var restorationEnabled = true;
+
+    final newMap = <String?, List<Object>>{};
+    final Set<String?> removedPages = _pageToPagelessRoutes!.keys.toSet();
+
+    for (final entry in history) {
+      if (!entry.isPresentForRestoration) {
+        entry.restorationEnabled = false;
+        continue;
+      }
+
+      assert(entry.isPresentForRestoration);
+      if (entry.pageBased) {
+        needsSerialization =
+            needsSerialization || newRoutesForCurrentPage.length != oldRoutesForCurrentPage.length;
+        _finalizeEntry(newRoutesForCurrentPage, currentPage, newMap, removedPages);
+        currentPage = entry;
+        restorationEnabled = entry.restorationId != null;
+        entry.restorationEnabled = restorationEnabled;
+        if (restorationEnabled) {
+          assert(entry.restorationId != null);
+          newRoutesForCurrentPage = <Object>[];
+          oldRoutesForCurrentPage = _pageToPagelessRoutes![entry.restorationId] ?? const <Object>[];
+        } else {
+          newRoutesForCurrentPage = const <Object>[];
+          oldRoutesForCurrentPage = const <Object>[];
+        }
+        continue;
+      }
+
+      assert(!entry.pageBased);
+      restorationEnabled =
+          restorationEnabled && (entry.restorationInformation?.isRestorable ?? false);
+      entry.restorationEnabled = restorationEnabled;
+      if (restorationEnabled) {
+        assert(entry.restorationId != null);
+        assert(currentPage == null || currentPage.restorationId != null);
+        assert(entry.restorationInformation != null);
+        final Object serializedData = entry.restorationInformation!.getSerializableData();
+        needsSerialization =
+            needsSerialization ||
+            oldRoutesForCurrentPage.length <= newRoutesForCurrentPage.length ||
+            oldRoutesForCurrentPage[newRoutesForCurrentPage.length] != serializedData;
+        newRoutesForCurrentPage.add(serializedData);
+      }
+    }
+    needsSerialization =
+        needsSerialization || newRoutesForCurrentPage.length != oldRoutesForCurrentPage.length;
+    _finalizeEntry(newRoutesForCurrentPage, currentPage, newMap, removedPages);
+
+    needsSerialization = needsSerialization || removedPages.isNotEmpty;
+
+    assert(
+      wasUninitialized || _debugMapsEqual(_pageToPagelessRoutes!, newMap) != needsSerialization,
+    );
+
+    if (needsSerialization) {
+      _pageToPagelessRoutes = newMap;
+      notifyListeners();
+    }
+  }
+
+  void _finalizeEntry(
+    List<Object> routes,
+    _RouteEntry? page,
+    Map<String?, List<Object>> pageToRoutes,
+    Set<String?> pagesToRemove,
+  ) {
+    assert(page == null || page.pageBased);
+    assert(!pageToRoutes.containsKey(page?.restorationId));
+    if (routes.isNotEmpty) {
+      assert(page == null || page.restorationId != null);
+      final String? restorationId = page?.restorationId;
+      pageToRoutes[restorationId] = routes;
+      pagesToRemove.remove(restorationId);
+    }
+  }
+
+  bool _debugMapsEqual(Map<String?, List<Object>> a, Map<String?, List<Object>> b) {
+    if (!setEquals(a.keys.toSet(), b.keys.toSet())) {
+      return false;
+    }
+    for (final String? key in a.keys) {
+      if (!listEquals(a[key], b[key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void clear() {
+    assert(isRegistered);
+    if (_pageToPagelessRoutes == null) {
+      return;
+    }
+    _pageToPagelessRoutes = null;
+    notifyListeners();
+  }
+
+  // Restoration.
+
+  bool get hasData => _pageToPagelessRoutes != null;
+
+  List<_RouteEntry> restoreEntriesForPage(_RouteEntry? page, NavigatorState navigator) {
+    assert(isRegistered);
+    assert(page == null || page.pageBased);
+    final result = <_RouteEntry>[];
+    if (_pageToPagelessRoutes == null || (page != null && page.restorationId == null)) {
+      return result;
+    }
+    final List<Object>? serializedData = _pageToPagelessRoutes![page?.restorationId];
+    if (serializedData == null) {
+      return result;
+    }
+    for (final Object data in serializedData) {
+      result.add(_RestorationInformation.fromSerializableData(data).toRouteEntry(navigator));
+    }
+    return result;
+  }
+
+  // RestorableProperty overrides.
+
+  @override
+  Map<String?, List<Object>>? createDefaultValue() {
+    return null;
+  }
+
+  @override
+  Map<String?, List<Object>>? fromPrimitives(Object? data) {
+    final casted = data! as Map<dynamic, dynamic>;
+    return casted.map<String?, List<Object>>(
+      (dynamic key, dynamic value) => MapEntry<String?, List<Object>>(
+        key as String?,
+        List<Object>.from(value as List<dynamic>),
+      ),
+    );
+  }
+
+  @override
+  void initWithValue(Map<String?, List<Object>>? value) {
+    _pageToPagelessRoutes = value;
+  }
+
+  @override
+  Object? toPrimitives() {
+    return _pageToPagelessRoutes;
+  }
+
+  @override
+  bool get enabled => hasData;
+}
+
+/// A callback that given a [BuildContext] finds a [NavigatorState].
+///
+/// Used by [RestorableRouteFuture.navigatorFinder] to determine the navigator
+/// to which a new route should be added.
+typedef NavigatorFinderCallback = NavigatorState Function(BuildContext context);
+
+/// A callback that given some `arguments` and a `navigator` adds a new
+/// restorable route to that `navigator` and returns the opaque ID of that
+/// new route.
+///
+/// Usually, this callback calls one of the imperative methods on the Navigator
+/// that have "restorable" in the name and returns their return value.
+///
+/// Used by [RestorableRouteFuture.onPresent].
+typedef RoutePresentationCallback = String Function(NavigatorState navigator, Object? arguments);
+
+/// A callback to handle the result of a completed [Route].
+///
+/// The return value of the route (which can be null for e.g. void routes) is
+/// passed to the callback.
+///
+/// Used by [RestorableRouteFuture.onComplete].
+typedef RouteCompletionCallback<T> = void Function(T result);
+
+/// Gives access to a [Route] object and its return value that was added to a
+/// navigator via one of its "restorable" API methods.
+///
+/// When a [State] object wants access to the return value of a [Route] object
+/// it has pushed onto the [Navigator], a [RestorableRouteFuture] ensures that
+/// it will also have access to that value after state restoration.
+///
+/// To show a new route on the navigator defined by the [navigatorFinder], call
+/// [present], which will invoke the [onPresent] callback. The [onPresent]
+/// callback must add a new route to the navigator provided to it using one
+/// of the "restorable" API methods. When the newly added route completes, the
+/// [onComplete] callback executes. It is given the return value of the route,
+/// which may be null.
+///
+/// While the route added via [present] is shown on the navigator, it can be
+/// accessed via the [route] getter.
+///
+/// If the property is restored to a state in which [present] had been called on
+/// it, but the route has not completed yet, the [RestorableRouteFuture] will
+/// obtain the restored route object from the navigator again and call
+/// [onComplete] once it completes.
+///
+/// The [RestorableRouteFuture] can only keep track of one active [route].
+/// When [present] has been called to add a route, it may only be called again
+/// after the previously added route has completed.
+///
+/// {@tool dartpad}
+/// This example uses a [RestorableRouteFuture] in the `_MyHomeState` to push a
+/// new `MyCounter` route and to retrieve its return value.
+///
+/// ** See code in examples/api/lib/widgets/navigator/restorable_route_future.0.dart **
+/// {@end-tool}
+class RestorableRouteFuture<T> extends RestorableProperty<String?> {
+  /// Creates a [RestorableRouteFuture].
+  RestorableRouteFuture({
+    this.navigatorFinder = _defaultNavigatorFinder,
+    required this.onPresent,
+    this.onComplete,
+  });
+
+  /// A callback that given the [BuildContext] of the [State] object to which
+  /// this property is registered returns the [NavigatorState] of the navigator
+  /// to which the route instantiated in [onPresent] is added.
+  final NavigatorFinderCallback navigatorFinder;
+
+  /// A callback that add a new [Route] to the provided navigator.
+  ///
+  /// The callback must use one of the API methods on the [NavigatorState] that
+  /// have "restorable" in their name (e.g. [NavigatorState.restorablePush],
+  /// [NavigatorState.restorablePushNamed], etc.) and return the opaque ID
+  /// returned by those methods.
+  ///
+  /// This callback is invoked when [present] is called with the `arguments`
+  /// Object that was passed to that method and the [NavigatorState] obtained
+  /// from [navigatorFinder].
+  final RoutePresentationCallback onPresent;
+
+  /// A callback that is invoked when the [Route] added via [onPresent]
+  /// completes.
+  ///
+  /// The return value of that route is passed to this method.
+  final RouteCompletionCallback<T>? onComplete;
+
+  /// Shows the route created by [onPresent] and invoke [onComplete] when it
+  /// completes.
+  ///
+  /// The `arguments` object is passed to [onPresent] and can be used to
+  /// customize the route. It must be serializable via the
+  /// [StandardMessageCodec]. Often, a [Map] is used to pass key-value pairs.
+  void present([Object? arguments]) {
+    assert(!isPresent);
+    assert(isRegistered);
+    final String routeId = onPresent(_navigator, arguments);
+    _hookOntoRouteFuture(routeId);
+    notifyListeners();
+  }
+
+  /// Whether the [Route] created by [present] is currently shown.
+  ///
+  /// Returns true after [present] has been called until the [Route] completes.
+  bool get isPresent => route != null;
+
+  /// The route that [present] added to the Navigator.
+  ///
+  /// Returns null when currently no route is shown
+  Route<T>? get route => _route;
+  Route<T>? _route;
+
+  @override
+  String? createDefaultValue() => null;
+
+  @override
+  void initWithValue(String? value) {
+    if (value != null) {
+      _hookOntoRouteFuture(value);
+    }
+  }
+
+  @override
+  Object? toPrimitives() {
+    assert(route != null);
+    assert(enabled);
+    return route?.restorationScopeId.value;
+  }
+
+  @override
+  String fromPrimitives(Object? data) {
+    assert(data != null);
+    return data! as String;
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    super.dispose();
+    _route?.restorationScopeId.removeListener(notifyListeners);
+    _disposed = true;
+  }
+
+  @override
+  bool get enabled => route?.restorationScopeId.value != null;
+
+  NavigatorState get _navigator {
+    final NavigatorState navigator = navigatorFinder(state.context);
+    return navigator;
+  }
+
+  void _hookOntoRouteFuture(String id) {
+    _route = _navigator._getRouteById<T>(id);
+    assert(_route != null);
+    route!.restorationScopeId.addListener(notifyListeners);
+    route!.popped.then((dynamic result) {
+      if (_disposed) {
+        return;
+      }
+      _route?.restorationScopeId.removeListener(notifyListeners);
+      _route = null;
+      notifyListeners();
+      onComplete?.call(result as T);
+    });
+  }
+
+  static NavigatorState _defaultNavigatorFinder(BuildContext context) => Navigator.of(context);
+}
+
+/// A notification that a change in navigation has taken place.
+///
+/// Specifically, this notification indicates that at least one of the following
+/// has occurred:
+///
+///  * That route stack of a [Navigator] has changed in any way.
+///  * The ability to pop has changed, such as controlled by [PopScope].
+class NavigationNotification extends Notification {
+  /// Creates a notification that some change in navigation has happened.
+  const NavigationNotification({required this.canHandlePop});
+
+  /// Indicates that the originator of this [Notification] is capable of
+  /// handling a navigation pop.
+  final bool canHandlePop;
+
+  @override
+  String toString() {
+    return 'NavigationNotification canHandlePop: $canHandlePop';
+  }
+}
+ô$ =K21"'
+'+**) &' \P%&g#3*=J-2S=MNQDEL/a@?RFC&947LDOM.P=NGM.D;3MO3O$6RQ;LPP%G*P#PGNIQ9BQ$5N@S86&EZUV30.E$(L> QLKK%,7RMPQOQP4KT5% !	K60*P?NM&D=SUFKINBP0;>		HM6P0ROPP"
+UTP35STSQSQ2QO4>PP00Q)QL:LMP>A$P/LN$;1LQ)Q@2L:LMP>A$P/JQC,/.	L-OQ71<%D-OQ79)*4.KCP(!LPP28<HMNMNOQLQQQ=PO5NUNR6LORI!6JP0CQQG%P 4GMQRN$<DKRR:K?"MN6RDCFH>HLH:EQ"2R2ONOP$#/B6T'&-LQ9U'&-I"="	4	/QQ=SUXf:.52(+Qh/JHEMIR0<4I*AQQN ?QG RIQ;7BL!HM.?P)B:W/Y?=7IP;;OILK!Q'L"H'G"G(L-FLQ J<L'PPBQRLSCP<T>= 4JONPQLK58.RZ>%M)C@P8:/EMQ%C/ME4:!Y+VSR6%	<0PK(&RQL%*QQK%)7NgP9NgR7MR&=MNO+;MO>&Q;.R)PTLPN$L1CafPN9%#c?0m*R2*		LP7(K1?]b>1?=CRN(O(PR,:/Q"LN\^A;@H:BA	R/-SfKP;1.	bQJ
+LMRI>NMR+MOMLPJP7ML?+RMQOPOOPP,Q>LLJPC1)7(,M*HJR'Q*P'QCPC-?]bRAROV>DD.0-?]b0QOCM]'	;`-R<NS!>=9PMP>UNS	&U58<4F5V$#	7BCeMCM!KPPOVR>QPPQNN#PN9%K JGGKH+LKOLKLPJ!(OQOOQ'5	DK06)9 ))
+		GD8K,	LLBH!&FC88&KIKA+PPP	)	#J7OMJ@J)#&9			IKM=LRMRP,AJFE8RNLQNR4MORN53;
+O &L			>IOL>P"MQR>NO<QNPNPKRP5JQJ2KPLPQ/%NKNRLMKO#KQ0NRKOM(EOMI*OF+'>LK.(3Ka=IN:QK:QNPR(LQOCR5LQ8$=M)N0M'RPQ9%<%QFEQREP!1Q#09,1N3PRH?(@MRO>'/,P@PQ8MODMQ(NO(LJO9%OKHKLQPONQ ;PVEF:[(/Q.3OQH8OQNFNP
+3M/NRNM4LQOPOOL*7Q$T8VR7HGGNA%RKKCO:7CRN7E:$4	M#(#	M%O$<	Q	K$3QRAPM:4KCJQ C:MPONN$"(("	9[QOHBMNJPOJHGMNAOON)ROBR@4$$J	R4RUQOHLOPC?HJ$%P	X_N:=BNGPBOPMPQ8RO;Z@4$%H	L-MPN:GJPC:HJ$L	SZOQ%EH0C=OKN.@OMP>AKOHROQ@4$!\	Q0A!ROQ%ORPCBHJ$!f	G!\N2GNA%RK@$$@	MU/J<OP3/<PMMCNEMLJ$]4/VQP;=MSOQO?MNAOCROB@$0$D	Q0MTQL;GOKC:9J$iS/]NH!@H0C=OKN.GRKQJNQ>RO@$'-[%	K-<NJH!JRKC=9J$nB0!ZN!5MPPQ)GR@QIOQ#OPLJ-+'!VN!?PP329J7'98)NO?KPPQ)GR@QIOONQ05*!fNOIOOI<9JA*9B!)Q4PQ;QL.C5EMO6QRQBOKJRHLLO>R2X7O1QOFNMOJPOLQPA$RN(8!	3>	K+N76H0J,@G$E	J0NQW36EP29>FPINKMQQ,RN)?R5cAPQ*>>FPINRIMQQ,RN)?4LQ$#RJ,SIAR FNK _ZA	Q$D%%	RJ,NAX FNK8P#ROOQMP<=)LN2&A)'
+D**".d	"%"<JuX'	BlC]
+@MQJ!C`+583&&'(.('111111510/.-,#++/)(&,))))*&+&*&&5.M(QZ}V,ZhEc$#j%09iVgI5LC+B3,"6556=7&H:Q,1F!3Ae+eNI?#QGQI5M+A,8'c2%,_((//:4%N)9#.`9/-80,,--8#,"ed6a7$P"4J*(c]]5K0F$0H'NDRc%.-,KG&),8'P,(/%,0OP;/%cP #.*"?)1)4]?-.1A->RB/.2QE$KC/QNCPRO&#*9:+#!)OONP&I:)LO!@@
+$@:B:Y&D;-B;@2O=cIM-QH9UI.KEST*ERT)'RRUE-1W45+,RRUM+J(.?(B&),AH-5@G-4CJ-7DK-LCFND*-95?,#1 01$%74(()Ja-)NO>PEME``AC\-5G", b`cC9/)!/0/O+;)!!$A$&&
+R!$P2&&
+-B+7-N6!X&=.3P23[O@XZJG>D&.8N6"$,
+'QP
+QO*3#6	#a8%6G87,P	MON8'.%;"$B1,-	9*G	#CQKC:(VPQ26PRRDa4TP'?-*0WT%+VS822GB	Q:J	5$&-`//'-4G9	D-9	$?%%"(E(**1,-	*'8)2$	E72"E+7*"&3%.S5:D:8e#$$$("EKKH0!T0O&NRSV4LMN"E)E<O"=GPKO-;(0.)L(-1@BJ "Y&"' 	+	C/	-0!7SV=B"1	@/	X'20A+	<7S4:N-7F$BP"	>	&'	90(-D#;HQL!'*2'0SR#LT88(	S[1N04Y&"5G5>	]QM%0G>YG5>	;&40,*V015U.	%V@B"4Y&"'	-C00!O]1"+.EC!:8:%<>	#"?2PPRH&+ElW`+&#%aA&1FA$+'%(a'?FB=Y=2&$=2&S>"#!aA&(4(('R@N"B"'=(#A&RM@(4! aO(2<9'S7=R)('	:9$M `@GK	$%.AHM.	O)24.((((2W82X8$&2-	1>
+:>35	6>
+B9=	M01D9LF>b8-_^O("	GB(.;a`02$:?;`V2$:).4@4$+	K$TH.>4HJ$5	Z5R><?"MP?@4$9	R2K%9MPI?HJ$C	Q5R><F+"M:@4$1	L-F;MD:HJ$;	LBR?B@4$$S	Q0:!dR?LBHJ$]	@!5R><?1"0/@$$@	M8[4vR,9/9J$c-/-?5RB#<?"(&9$2QJG,.#2C5#58L+7!97	]QI:@$0$D	Q0F#[MID:9J$oL/-?5RB#<F+"S&"55@4G$Q2=@$"-[%	K-c#.TM2G=9J$t;0!0?5RB&<?1"P&19&?(U	$;2PLJ-e,W;<29J1'9,0?5RB&<B%"D$<&TT"N1(P&K:<NQ0/*!#/WK:F<9J;*9/0?5RB&<B-"L]](Q"(	Q(P,1Le!5;A!3@LO53JIP2A`3N6LCc&T/(%*@1.8	35	.S85GR:5;	6:66b$@3$<	-Z!)	ON*3UZ!)	9=Q
+[	ON6F).YI4\RE;Q/]](Q"(	QS4RQQNK+NR.MO&NQ0L,T$#R
+>I 6'+aD),+HH&K8JOY<E= #)/-
+@&?e	G=	!OE*#)G(	-5)7,"mLHJ0HD%P(NNI3	MH3	("OO&<API9Q<P/.26!W)='"&*3##'85K3
+1*'+!&&/<!&*G+ Y)V-Z%""6 ,"9!9:#%F"',I -",+,e!:_J&!'0M -5C*,/r%,[,R!7:ORE6#=09/^$/L$-+	.eU;8#01f77	!X6!.K7\#QX6	aQIb'.!-=;:-,V7)*	*#6Z-%ZW#1_$6>4/H4
+;$# FP+RILQH0c=O1?O8PPEQLMPPN&ROH%LP5Q=YF*5OQ@2DQNL"NO.I@1NJ<O'>$DQ(85")'$-)A@#F*/=+	C&	aARBJ5K?J"B*package:flutter/src/widgets/navigator.dart¿€Å¿”s¿è™¿”;¿èÒ¿œp¿êB¿ê;¿ê±¿ê∑¿‘^¿€|¿G˚¿G ¿íf¿îì¿ë€Nfile:///C:/flutter/packages/flutter/lib/src/widgets/navigator_pop_handler.dartî// Copyright 2014 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+import 'framework.dart';
+import 'navigator.dart';
+import 'notification_listener.dart';
+import 'pop_scope.dart';
+
+/// Enables the handling of system back gestures.
+///
+/// Typically wraps a nested [Navigator] widget and allows it to handle system
+/// back gestures in the [onPopWithResult] callback.
+///
+/// The type parameter `<T>` indicates the type of the [Route]'s return value,
+/// which is passed to [onPopWithResult].
+///
+/// {@tool dartpad}
+/// This sample demonstrates how to use this widget to properly handle system
+/// back gestures when using nested [Navigator]s.
+///
+/// ** See code in examples/api/lib/widgets/navigator_pop_handler/navigator_pop_handler.0.dart **
+/// {@end-tool}
+///
+/// {@tool dartpad}
+/// This sample demonstrates how to use this widget to properly handle system
+/// back gestures with a bottom navigation bar whose tabs each have their own
+/// nested [Navigator]s.
+///
+/// ** See code in examples/api/lib/widgets/navigator_pop_handler/navigator_pop_handler.1.dart **
+/// {@end-tool}
+///
+/// See also:
+///
+///  * [PopScope], which allows toggling the ability of a [Navigator] to
+///    handle pops.
+///  * [NavigationNotification], which indicates whether a [Navigator] in a
+///    subtree can handle pops.
+@optionalTypeArgs
+class NavigatorPopHandler<T> extends StatefulWidget {
+  /// Creates an instance of [NavigatorPopHandler].
+  const NavigatorPopHandler({
+    super.key,
+    @Deprecated(
+      'Use onPopWithResult instead. '
+      'This feature was deprecated after v3.26.0-0.1.pre.',
+    )
+    this.onPop,
+    this.onPopWi

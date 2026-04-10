@@ -1,0 +1,72 @@
+tateful widget's state is disposed when the widget is removed from the tree or when it is
+/// moved within the tree. If the stateful widget has a key and it's only moved relative to its siblings,
+/// or it has a [GlobalKey] and it's moved within the tree, it will not be disposed.
+/// {@endtemplate}
+class AndroidView extends StatefulWidget {
+  /// Creates a widget that embeds an Android view.
+  ///
+  /// {@template flutter.widgets.AndroidView.constructorArgs}
+  /// If `creationParams` is not null then `creationParamsCodec` must not be null.
+  /// {@endtemplate}
+  const AndroidView({
+    super.key,
+    required this.viewType,
+    this.onPlatformViewCreated,
+    this.hitTestBehavior = PlatformViewHitTestBehavior.opaque,
+    this.layoutDirection,
+    this.gestureRecognizers,
+    this.creationParams,
+    this.creationParamsCodec,
+    this.clipBehavior = Clip.hardEdge,
+  }) : assert(creationParams == null || creationParamsCodec != null);
+
+  /// The unique identifier for Android view type to be embedded by this widget.
+  ///
+  /// A [PlatformViewFactory](/javadoc/io/flutter/plugin/platform/PlatformViewFactory.html)
+  /// for this type must have been registered.
+  ///
+  /// See also:
+  ///
+  ///  * [AndroidView] for an example of registering a platform view factory.
+  final String viewType;
+
+  /// {@template flutter.widgets.AndroidView.onPlatformViewCreated}
+  /// Callback to invoke after the platform view has been created.
+  ///
+  /// May be null.
+  /// {@endtemplate}
+  final PlatformViewCreatedCallback? onPlatformViewCreated;
+
+  /// {@template flutter.widgets.AndroidView.hitTestBehavior}
+  /// How this widget should behave during hit testing.
+  ///
+  /// This defaults to [PlatformViewHitTestBehavior.opaque].
+  /// {@endtemplate}
+  final PlatformViewHitTestBehavior hitTestBehavior;
+
+  /// {@template flutter.widgets.AndroidView.layoutDirection}
+  /// The text direction to use for the embedded view.
+  ///
+  /// If this is null, the ambient [Directionality] is used instead.
+  /// {@endtemplate}
+  final TextDirection? layoutDirection;
+
+  /// Which gestures should be forwarded to the Android view.
+  ///
+  /// {@template flutter.widgets.AndroidView.gestureRecognizers.descHead}
+  /// The gesture recognizers built by factories in this set participate in the gesture arena for
+  /// each pointer that was put down on the widget. If any of these recognizers win the
+  /// gesture arena, the entire pointer event sequence starting from the pointer down event
+  /// will be dispatched to the platform view.
+  ///
+  /// When null, an empty set of gesture recognizer factories is used, in which case a pointer event sequence
+  /// will only be dispatched to the platform view if no other member of the arena claimed it.
+  /// {@endtemplate}
+  ///
+  /// For example, with the following setup vertical drags will not be dispatched to the Android
+  /// view as the vertical drag gesture is claimed by the parent [GestureDetector].
+  ///
+  /// ```dart
+  /// GestureDetector(
+  ///   onVerticalDragStart: (DragStartDetails d) {},
+  ///   child: const AndroidVie

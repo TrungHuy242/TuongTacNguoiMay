@@ -1,0 +1,79 @@
+  /// and [growthDirection] in different terms.
+  GrowthDirection get normalizedGrowthDirection {
+    if (axisDirectionIsReversed(axisDirection)) {
+      return switch (growthDirection) {
+        GrowthDirection.forward => GrowthDirection.reverse,
+        GrowthDirection.reverse => GrowthDirection.forward,
+      };
+    }
+    return growthDirection;
+  }
+
+  @override
+  bool get isTight => false;
+
+  @override
+  bool get isNormalized {
+    return scrollOffset >= 0.0 &&
+        crossAxisExtent >= 0.0 &&
+        axisDirectionToAxis(axisDirection) != axisDirectionToAxis(crossAxisDirection) &&
+        viewportMainAxisExtent >= 0.0 &&
+        remainingPaintExtent >= 0.0;
+  }
+
+  /// Returns [BoxConstraints] that reflects the sliver constraints.
+  ///
+  /// The `minExtent` and `maxExtent` are used as the constraints in the main
+  /// axis. If non-null, the given `crossAxisExtent` is used as a tight
+  /// constraint in the cross axis. Otherwise, the [crossAxisExtent] from this
+  /// object is used as a constraint in the cross axis.
+  ///
+  /// Useful for slivers that have [RenderBox] children.
+  BoxConstraints asBoxConstraints({
+    double minExtent = 0.0,
+    double maxExtent = double.infinity,
+    double? crossAxisExtent,
+  }) {
+    crossAxisExtent ??= this.crossAxisExtent;
+    switch (axis) {
+      case Axis.horizontal:
+        return BoxConstraints(
+          minHeight: crossAxisExtent,
+          maxHeight: crossAxisExtent,
+          minWidth: minExtent,
+          maxWidth: maxExtent,
+        );
+      case Axis.vertical:
+        return BoxConstraints(
+          minWidth: crossAxisExtent,
+          maxWidth: crossAxisExtent,
+          minHeight: minExtent,
+          maxHeight: maxExtent,
+        );
+    }
+  }
+
+  @override
+  bool debugAssertIsValid({
+    bool isAppliedConstraint = false,
+    InformationCollector? informationCollector,
+  }) {
+    assert(() {
+      var hasErrors = false;
+      final errorMessage = StringBuffer('\n');
+      void verify(bool check, String message) {
+        if (check) {
+          return;
+        }
+        hasErrors = true;
+        errorMessage.writeln('  $message');
+      }
+
+      void verifyDouble(
+        double property,
+        String name, {
+        bool mustBePositive = false,
+        bool mustBeNegative = false,
+      }) {
+        if (property.isNaN) {
+          var add

@@ -1,0 +1,23 @@
+ body.
+///
+/// In order to float the outer, use [NestedScrollView.floatHeaderSlivers]. When
+/// set to true, the nested scrolling coordinator will prioritize floating in
+/// the header slivers before applying the remaining drag to the body.
+///
+/// Furthermore, the `floatHeaderSlivers` flag should also be used when using an
+/// app bar that is floating, pinned, and has an expanded height. In this
+/// configuration, the flexible space of the app bar will open and collapse,
+/// while the primary portion of the app bar remains pinned.
+///
+/// {@tool dartpad}
+/// This simple example shows a [NestedScrollView] whose header contains a
+/// floating [SliverAppBar]. By using the [floatHeaderSlivers] property, the
+/// floating behavior is coordinated between the outer and inner [Scrollable]s,
+/// so it behaves as it would in a single scrollable.
+///
+/// ** See code in examples/api/lib/widgets/nested_scroll_view/nested_scroll_view.1.dart **
+/// {@end-tool}
+///
+/// ### Snapping [SliverAppBar]s
+///
+/// Floating [SliverAppBar]s also have the option to perform a snappi
