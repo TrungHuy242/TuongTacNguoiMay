@@ -1,0 +1,44 @@
+{
+  "name": "figma",
+  "version": "1.0.0",
+  "description": "Kết nối Figma qua MCP Server — đọc thiết kế, lấy component, tìm kiếm file Figma",
+  "author": {
+    "name": "Codex Community",
+    "email": "codex@example.com",
+    "url": "https://github.com/codex/plugins"
+  },
+  "homepage": "https://github.com/codex/plugins/figma",
+  "repository": "https://github.com/codex/plugins/figma",
+  "license": "MIT",
+  "keywords": [
+    "figma",
+    "design",
+    "mcp",
+    "ui-design"
+  ],
+  "skills": null,
+  "hooks": null,
+  "mcpServers": "./.mcp.json",
+  "apps": null,
+  "interface": {
+    "displayName": "Figma MCP",
+    "shortDescription": "Kết nối Figma qua Model Context Protocol",
+    "longDescription": "Plugin này kết nối Codex với Figma bằng Figma MCP Server, cho phép đọc thiết kế, truy vấn component, tìm kiếm file và lấy thông tin node từ Figma. Yêu cầu FIGMA_ACCESS_TOKEN.",
+    "developerName": "Codex Community",
+    "category": "Design",
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ],
+    "websiteURL": "https://www.figma.com/",
+    "privacyPolicyURL": "https://www.figma.com/privacy/",
+    "termsOfServiceURL": "https://www.figma.com/legal/",
+    "defaultPrompt": [
+      "Tìm file Figma và liệt kê các component trong đó",
+      "Lấy thông tin chi tiết của một node trong Figma",
+      "So sánh component giữa hai file Figma"
+    ],
+    "brandColor": "#F24E1E",
+    "screenshots": []
+  }
+}

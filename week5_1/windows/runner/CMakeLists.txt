@@ -1,47 +1,40 @@
-tem] is
-  /// selected.
-  ///
-  /// At most one of [onSelected] and [onSelectedIntent] may be set. If neither
-  /// field is set, this menu item will be disabled.
-  final VoidCallback? onSelected;
+cmake_minimum_required(VERSION 3.14)
+project(runner LANGUAGES CXX)
 
-  /// Returns a callback, if any, to be invoked if the platform menu receives a
-  /// "Menu.opened" method call from the platform for this item.
-  ///
-  /// Only items that have submenus will have this callback invoked.
-  ///
-  /// The default implementation returns null.
-  VoidCallback? get onOpen => null;
+# Define the application target. To change its name, change BINARY_NAME in the
+# top-level CMakeLists.txt, not the value here, or `flutter run` will no longer
+# work.
+#
+# Any new source files that you add to the application should be added here.
+add_executable(${BINARY_NAME} WIN32
+  "flutter_window.cpp"
+  "main.cpp"
+  "utils.cpp"
+  "win32_window.cpp"
+  "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
+  "Runner.rc"
+  "runner.exe.manifest"
+)
 
-  /// Returns a callback, if any, to be invoked if the platform menu receives a
-  /// "Menu.closed" method call from the platform for this item.
-  ///
-  /// Only items that have submenus will have this callback invoked.
-  ///
-  /// The default implementation returns null.
-  VoidCallback? get onClose => null;
+# Apply the standard set of build settings. This can be removed for applications
+# that need different build settings.
+apply_standard_settings(${BINARY_NAME})
 
-  /// An optional intent that is invoked when this [PlatformMenuItem] is
-  /// selected.
-  ///
-  /// At most one of [onSelected] and [onSelectedIntent] may be set. If neither
-  /// field is set, this menu item will be disabled.
-  final Intent? onSelectedIntent;
+# Add preprocessor definitions for the build version.
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MINOR=${FLUTTER_VERSION_MINOR}")
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_PATCH=${FLUTTER_VERSION_PATCH}")
+target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTTER_VERSION_BUILD}")
 
-  /// Returns all descendant [PlatformMenuItem]s of this item.
-  ///
-  /// Returns an empty list if this type of menu item doesn't have
-  /// descendants.
-  List<PlatformMenuItem> get descendants => const <PlatformMenuItem>[];
+# Disable Windows macros that collide with C++ standard library functions.
+target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 
-  /// Returns the list of group members if this menu item is a "grouping" menu
-  /// item, such as [PlatformMenuItemGroup].
-  ///
-  /// Defaults to an empty list.
-  List<PlatformMenuItem> get members => const <PlatformMenuItem>[];
+# Add dependency libraries and include directories. Add any application-specific
+# dependencies here.
+target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
+target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
-  /// Converts the representation of this item into a map suitable for sending
-  /// over the default "flutter/menu" channel used by [DefaultPlatformMenuDelegate].
-  ///
-  /// The `delegate` is the [PlatformMenuDelegate] that is requesting the
-  //
+# Run the Flutter tool portions of the build. This must not be removed.
+add_dependencies(${BINARY_NAME} flutter_assemble)

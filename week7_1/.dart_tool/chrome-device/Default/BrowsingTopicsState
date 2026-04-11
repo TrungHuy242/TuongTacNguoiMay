@@ -1,12 +1,12 @@
 {
    "epochs": [ {
-      "calculation_time": "13419699953753330",
+      "calculation_time": "13420319728272851",
       "config_version": 0,
       "model_version": "0",
       "padded_top_topics_start_index": 0,
       "taxonomy_version": 0,
       "top_topics_and_observing_domains": [  ]
    } ],
-   "hex_encoded_hmac_key": "CB1B88EDEE77E54B126E55AFD2A2E9DA9C12637241E0219F19E51B7D7CBAD99F",
-   "next_scheduled_calculation_time": "13420304753753942"
+   "hex_encoded_hmac_key": "6ECE0362ABE08AAAF5B0CBCDE5B05C145CDDFAAF8D6D08182185437FD43C8C04",
+   "next_scheduled_calculation_time": "13420924528273138"
 }

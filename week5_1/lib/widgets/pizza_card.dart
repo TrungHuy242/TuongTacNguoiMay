@@ -1,94 +1,118 @@
-parenting).
-// `_OverlayPortalElement` removes its overlay child's render object from the
-// target `_RenderTheater` when it deactivates and puts it back on `activated`.
-// These 2 methods can be used to "hide" a child in the child model without
-// removing it, when the child is expensive/difficult to re-insert at the
-// correct location on `activated`.
-//
-// ### Equality
-//
-// An `_OverlayEntryLocation` will be used as an Element's slot. These 3 parts
-// uniquely identify a place in an overlay's child model:
-// - _theater
-// - _childModel (the OverlayEntry)
-// - _zOrderIndex
-//
-// Since it can't implement operator== (it's mutable), the same `_OverlayEntryLocation`
-// instance must not be used to represent more than one locations.
-final class _OverlayEntryLocation extends LinkedListEntry<_OverlayEntryLocation> {
-  _OverlayEntryLocation(this._zOrderIndex, this._childModel, this._theater);
+import 'package:flutter/material.dart';
 
-  final int _zOrderIndex;
-  final _OverlayEntryWidgetState _childModel;
-  final _RenderTheater _theater;
+import '../models/pizza_order.dart';
+import '../theme/app_theme.dart';
+import 'pizza_illustration.dart';
 
-  _RenderDeferredLayoutBox? _overlayChildRenderBox;
-  void _addToChildModel(_RenderDeferredLayoutBox child) {
-    assert(
-      _overlayChildRenderBox == null,
-      'Failed to add $child. This location ($this) is already occupied by $_overlayChildRenderBox.',
+class PizzaCard extends StatelessWidget {
+  const PizzaCard({
+    super.key,
+    required this.suggestion,
+    required this.onPressed,
+  });
+
+  final PizzaSuggestion suggestion;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onPressed,
+        child: Container(
+          width: 238,
+          padding: const EdgeInsets.all(12),
+          decoration: ShapeDecoration(
+            color: AppColors.white,
+            shape: RoundedRectangleBorder(
+              side: const BorderSide(color: Color(0xFFF3F4F6)),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            shadows: const [
+              BoxShadow(
+                color: AppColors.shadow,
+                blurRadius: 12,
+                offset: Offset(0, 6),
+                spreadRadius: -4,
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 80,
+                height: 76,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  color: suggestion.accentColor.withValues(alpha: 0.10),
+                ),
+                child: const Center(
+                  child: PizzaArt(diameter: 64, shadow: false),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              suggestion.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.body(
+                                size: 14,
+                                weight: FontWeight.w700,
+                                color: suggestion.accentColor,
+                                height: 1.43,
+                              ),
+                            ),
+                          ),
+                          const Icon(
+                            Icons.expand_more_rounded,
+                            size: 16,
+                            color: AppColors.textSoft,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        suggestion.caloriesLabel,
+                        style: AppTextStyles.body(
+                          size: 10,
+                          weight: FontWeight.w500,
+                          color: AppColors.textSoft,
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        suggestion.priceLabel,
+                        style: AppTextStyles.body(
+                          size: 10,
+                          weight: FontWeight.w500,
+                          color: AppColors.textSoft,
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const PizzaRatingRow(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    _overlayChildRenderBox = child;
-    _childModel._add(this);
-    _theater.markNeedsPaint();
-    _theater.markNeedsCompositingBitsUpdate();
-    _theater.markNeedsSemanticsUpdate();
   }
-
-  void _removeFromChildModel(_RenderDeferredLayoutBox child) {
-    assert(child == _overlayChildRenderBox);
-    _overlayChildRenderBox = null;
-    assert(_childModel._sortedTheaterSiblings?.contains(this) ?? false);
-    _childModel._remove(this);
-    _theater.markNeedsPaint();
-    _theater.markNeedsCompositingBitsUpdate();
-    _theater.markNeedsSemanticsUpdate();
-  }
-
-  void _addChild(_RenderDeferredLayoutBox child) {
-    assert(_debugIsLocationValid());
-    _addToChildModel(child);
-    _theater._addDeferredChild(child);
-    assert(child.parent == _theater);
-  }
-
-  void _removeChild(_RenderDeferredLayoutBox child) {
-    // This call is allowed even when this location is disposed.
-    _removeFromChildModel(child);
-    _theater._removeDeferredChild(child);
-    assert(child.parent == null);
-  }
-
-  void _moveChild(_RenderDeferredLayoutBox child, _OverlayEntryLocation fromLocation) {
-    assert(fromLocation != this);
-    assert(_debugIsLocationValid());
-    final _RenderTheater fromTheater = fromLocation._theater;
-    final _OverlayEntryWidgetState fromModel = fromLocation._childModel;
-
-    if (fromTheater != _theater) {
-      fromTheater._removeDeferredChild(child);
-      _theater._addDeferredChild(child);
-    }
-
-    if (fromModel != _childModel || fromLocation._zOrderIndex != _zOrderIndex) {
-      fromLocation._removeFromChildModel(child);
-      _addToChildModel(child);
-    }
-  }
-
-  void _activate(_RenderDeferredLayoutBox child) {
-    // This call is allowed even when this location is invalidated.
-    // See _OverlayPortalElement.activate.
-    assert(_overlayChildRenderBox == null, '$_overlayChildRenderBox');
-    _theater._addDeferredChild(child);
-    _overlayChildRenderBox = child;
-  }
-
-  void _deactivate(_RenderDeferredLayoutBox child) {
-    // This call is allowed even when this location is invalidated.
-    _theater._removeDeferredChild(child);
-    _overlayChildRenderBox = null;
-  }
-
-  // Throws a StateError if this location is already invalidated and shouldn't
-  // be used as an OverlayPortal slot. Must be used in asserts
+}

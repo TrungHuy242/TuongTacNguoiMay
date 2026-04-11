@@ -2,8 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/week7_1.iml" filepath="$PROJECT_DIR$/week7_1.iml" />
-      <module fileurl="file://$PROJECT_DIR$/android/week7_1_android.iml" filepath="$PROJECT_DIR$/android/week7_1_android.iml" />
+      <module fileurl="file://$PROJECT_DIR$/week7_2.iml" filepath="$PROJECT_DIR$/week7_2.iml" />
+      <module fileurl="file://$PROJECT_DIR$/android/week7_2_android.iml" filepath="$PROJECT_DIR$/android/week7_2_android.iml" />
     </modules>
   </component>
 </project>

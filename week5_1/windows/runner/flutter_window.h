@@ -1,33 +1,33 @@
-uItem]
-/// class.
-///
-/// You can tell if the platform provides the given menu using the
-/// [PlatformProvidedMenuItem.hasMenu] method.
-// Must be kept in sync with the plugin code's enum of the same name.
-enum PlatformProvidedMenuItemType {
-  /// The system provided "About" menu item.
-  ///
-  /// On macOS, this is the `orderFrontStandardAboutPanel` default menu.
-  about,
+#ifndef RUNNER_FLUTTER_WINDOW_H_
+#define RUNNER_FLUTTER_WINDOW_H_
 
-  /// The system provided "Quit" menu item.
-  ///
-  /// On macOS, this is the `terminate` default menu.
-  ///
-  /// This menu item will exit the application when activated.
-  quit,
+#include <flutter/dart_project.h>
+#include <flutter/flutter_view_controller.h>
 
-  /// The system provided "Services" submenu.
-  ///
-  /// This submenu provides a list of system provided application services.
-  ///
-  /// This default menu is only supported on macOS.
-  servicesSubmenu,
+#include <memory>
 
-  /// The system provided "Hide" menu item.
-  ///
-  /// This menu item hides the application window.
-  ///
-  /// On macOS, this is the `hide` default menu.
-  ///
-  /
+#include "win32_window.h"
+
+// A window that does nothing but host a Flutter view.
+class FlutterWindow : public Win32Window {
+ public:
+  // Creates a new FlutterWindow hosting a Flutter view running |project|.
+  explicit FlutterWindow(const flutter::DartProject& project);
+  virtual ~FlutterWindow();
+
+ protected:
+  // Win32Window:
+  bool OnCreate() override;
+  void OnDestroy() override;
+  LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
+                         LPARAM const lparam) noexcept override;
+
+ private:
+  // The project to run.
+  flutter::DartProject project_;
+
+  // The Flutter instance hosted by this window.
+  std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+};
+
+#endif  // RUNNER_FLUTTER_WINDOW_H_

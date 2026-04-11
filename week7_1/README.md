@@ -1,17 +1,45 @@
-# week7_1
+# week7_2
 
-A new Flutter project.
+Responsive Flutter landing page.
 
-## Getting Started
+## Run on Web
 
-This project is a starting point for a Flutter application.
+Use one of these commands to force a web device:
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+flutter pub get
+flutter run -d chrome
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+flutter pub get
+flutter run -d edge
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+You can also use:
+
+- `run_chrome.bat`
+- `run_edge.bat`
+
+## Share With Another Machine
+
+Do not send generated local folders such as:
+
+- `.dart_tool/`
+- `build/`
+- `.idea/`
+
+If the other machine only needs Chrome or Edge, create a web-only share:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tool\export_web_share.ps1
+```
+
+This creates `_web_share/` with only the files needed for web. Send that
+folder instead of the full project folder.
+
+## Why This Helps
+
+Windows `Developer Mode` is tied to Flutter desktop workflows. A clean web-only
+copy avoids accidental Windows desktop runs and keeps machine-specific files out
+of the shared project.
